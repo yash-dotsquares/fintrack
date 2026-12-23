@@ -1,4 +1,0 @@
-Faker==40.83.0
-mysql-connector-python==26.10.0
-python-dotenv==1.2.4
-tzdata==2026.6

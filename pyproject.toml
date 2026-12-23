@@ -1,0 +1,27 @@
+[project]
+name = "fintrack"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "aiomysql>=0.3.2",
+    "cryptography>=51.0.1",
+    "faker>=40.83.0",
+    "fastapi>=0.168.4",
+    "mysql-connector-python>=26.10.0",
+    "pydantic-settings>=2.16.4",
+    "python-dotenv>=1.2.4",
+    "sqlalchemy[asyncio]>=2.1.10",
+    "uvicorn[standard]>=0.58.0",
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.17.8",
+]
+
+[tool.ruff]
+line-length = 88
+
+[tool.ruff.lint]
+# E/F: errors and bugs, I: import order, B: common bug patterns, UP: modern Python syntax
+select = ["E", "F", "I", "B", "UP"]
