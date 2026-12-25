@@ -16,6 +16,8 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "httpx2>=2.18.2",
+    "pytest>=9.2.0",
     "ruff>=0.17.8",
 ]
 
@@ -25,3 +27,8 @@ line-length = 88
 [tool.ruff.lint]
 # E/F: errors and bugs, I: import order, B: common bug patterns, UP: modern Python syntax
 select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# lets tests do `from app.main import app` when pytest runs from fintrack/
+pythonpath = ["."]
