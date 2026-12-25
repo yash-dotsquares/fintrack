@@ -208,7 +208,8 @@ def seed_products(conn, cur):
     for _ in range(NUM_PRODUCTS):
         category = random.choice(category_names)
         low, high, nouns = CATEGORIES[category]
-        name = f"{fake.company().split()[0]} {random.choice(nouns)} {random.choice(adjectives)}"
+        brand = fake.company().split()[0]
+        name = f"{brand} {random.choice(nouns)} {random.choice(adjectives)}"
         rows.append((name, category, money(random.uniform(low, high))))
 
     insert_in_batches(
