@@ -1,3 +1,4 @@
+import argparse
 import os
 import random
 import sys
@@ -149,6 +150,11 @@ def seasonal_order_datetime(earliest):
         candidate = random_datetime_between(earliest, ORDERS_END)
         if random.random() < MONTH_WEIGHTS[candidate.month] / max_weight:
             return candidate
+
+
+def already_seeded(cur):
+    cur.execute("SELECT EXISTS (SELECT 1 FROM orders)")
+    return cur.fetchone()[0] == 1
 
 
 def clear_tables(conn, cur):
@@ -303,10 +309,22 @@ def seed_refunds(conn, cur, orders, order_totals):
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Seed the FinTrack database.")
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="wipe all tables and seed again, even if data already exists",
+    )
+    args = parser.parse_args()
+
     overall = time.perf_counter()
     conn = get_connection()
     cur = conn.cursor()
     try:
+        if already_seeded(cur) and not args.force:
+            print("Already seeded, skipping (use --force to reseed)")
+            return
+
         clear_tables(conn, cur)
 
         t = time.perf_counter()

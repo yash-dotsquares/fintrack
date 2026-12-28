@@ -1,3 +1,10 @@
+x-db-env: &db-env
+  MYSQL_HOST: mysql
+  MYSQL_PORT: 3306
+  MYSQL_DATABASE: fintrack
+  MYSQL_USER: ${MYSQL_USER}
+  MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+
 services:
   mysql:
     image: mysql:8.4
@@ -14,10 +21,31 @@ services:
       - mysql_data:/var/lib/mysql
       - ./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD}"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "root", "-p${MYSQL_ROOT_PASSWORD}"]
       interval: 10s
       timeout: 5s
       retries: 10
+      start_period: 30s
+
+  seed:
+    build: .
+    command: ["python", "db/seed.py"]
+    environment: *db-env
+    depends_on:
+      mysql:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: .
+    container_name: fintrack-api
+    restart: unless-stopped
+    environment: *db-env
+    ports:
+      - "8001:8000"
+    depends_on:
+      seed:
+        condition: service_completed_successfully
 
 volumes:
   mysql_data:
