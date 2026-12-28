@@ -314,3 +314,50 @@ FROM
     row_per_customer
 ORDER BY
     customer_id;
+
+-- Q7: Refund rate per category
+-- Definition: (Number of refunded orders / Total non-cancelled orders) * 100.
+-- An order is counted once per category if it has at least one refund.
+-- If an order contains multiple categories, it is counted in each category.
+-- Caveat: refunds link to order_id, not to an order item, so a refund counts
+--   against every category in the order, even if only one item was refunded.
+-- Multiple refund records for the same order count as one refunded order.
+-- CANCELLED orders are excluded.
+WITH
+    category_orders AS (
+        SELECT
+            p.category,
+            o.id AS order_id
+        FROM
+            orders o
+            JOIN order_items oi ON oi.order_id = o.id
+            JOIN products p ON oi.product_id = p.id
+        WHERE
+            o.status <> 'CANCELLED'
+    ),
+    category_refunds AS (
+        SELECT
+            co.category,
+            COUNT(DISTINCT co.order_id) AS refunded_orders
+        FROM
+            category_orders co
+            JOIN refunds r ON r.order_id = co.order_id
+        GROUP BY
+            co.category
+    )
+SELECT
+    co.category,
+    COUNT(DISTINCT co.order_id) AS total_orders,
+    COALESCE(cr.refunded_orders, 0) AS refunded_orders,
+    ROUND(
+        COALESCE(cr.refunded_orders, 0) * 100.0 / NULLIF(COUNT(DISTINCT co.order_id), 0),
+        2
+    ) AS refund_rate_percentage
+FROM
+    category_orders co
+    LEFT JOIN category_refunds cr ON cr.category = co.category
+GROUP BY
+    co.category,
+    cr.refunded_orders
+ORDER BY
+    co.category;
