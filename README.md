@@ -41,7 +41,8 @@ Inside Docker Compose, the host is set to the `mysql` service automatically.
 
 ## API
 
-The seed data is random, so your numbers will differ from the examples below.
+The seed script uses a fixed random seed (42), so a fresh start always
+creates the same data and you should see exactly the numbers below.
 
 On Windows PowerShell, type `curl.exe` instead of `curl`.
 
@@ -73,8 +74,8 @@ curl "http://localhost:8001/metrics/revenue/monthly?start=2025-01-01&end=2025-02
 
 ```json
 [
-  {"month": "2025-01", "revenue": 22411040.52, "orders": 774, "aov": 28954.83},
-  {"month": "2025-02", "revenue": 21229526.54, "orders": 753, "aov": 28193.26}
+  {"month": "2025-01", "revenue": 20499658.27, "orders": 778, "aov": 26349.18},
+  {"month": "2025-02", "revenue": 21883516.52, "orders": 744, "aov": 29413.33}
 ]
 ```
 
@@ -94,8 +95,8 @@ curl "http://localhost:8001/customers/top?month=2025-06&limit=2"
 
 ```json
 [
-  {"customer_rank": 1, "customer_id": 152, "full_name": "Heather Lane", "total_spent": 319470.87, "orders": 4},
-  {"customer_rank": 2, "customer_id": 146, "full_name": "Cameron Weber", "total_spent": 282568.92, "orders": 4}
+  {"customer_rank": 1, "customer_id": 1150, "full_name": "Kenneth Torres", "total_spent": 422152.22, "orders": 4},
+  {"customer_rank": 2, "customer_id": 112, "full_name": "Julie Roberts", "total_spent": 305622.31, "orders": 2}
 ]
 ```
 
@@ -114,8 +115,8 @@ curl "http://localhost:8001/categories/rolling-revenue?category=Electronics&days
 
 ```json
 [
-  {"category": "Electronics", "order_day": "2025-01-06", "daily_revenue": 226217.3, "rolling_avg": null},
-  {"category": "Electronics", "order_day": "2025-01-07", "daily_revenue": 395901.14, "rolling_avg": 242819.43}
+  {"category": "Electronics", "order_day": "2025-01-06", "daily_revenue": 76869.22, "rolling_avg": null},
+  {"category": "Electronics", "order_day": "2025-01-07", "daily_revenue": 174286.98, "rolling_avg": 198339.02}
 ]
 ```
 
