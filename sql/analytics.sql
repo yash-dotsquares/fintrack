@@ -115,8 +115,7 @@ SELECT
     p.category,
     COUNT(DISTINCT DATE(o.order_date)) AS days_with_sales,
     DATEDIFF(MAX(o.order_date), MIN(o.order_date)) + 1 AS total_days,
-    DATEDIFF(MAX(o.order_date), MIN(o.order_date)) + 1
-        - COUNT(DISTINCT DATE(o.order_date)) AS missing_days
+    DATEDIFF(MAX(o.order_date), MIN(o.order_date)) + 1 - COUNT(DISTINCT DATE(o.order_date)) AS missing_days
 FROM
     orders o
     JOIN order_items oi ON oi.order_id = o.id
@@ -240,4 +239,78 @@ WHERE
     customer_rank <= 10
 ORDER BY
     customer_rank,
+    customer_id;
+
+-- Q6: Each customer's first and latest order (ROW_NUMBER)
+-- Excludes CANCELLED orders. Inner join: customers with no orders are left out.
+-- Tiebreaker o.id: if two orders share an order_date, the result is still stable.
+WITH
+    numbered AS (
+        SELECT
+            c.id AS customer_id,
+            o.order_date,
+            o.id AS order_id,
+            c.full_name,
+            ROW_NUMBER() OVER (
+                PARTITION BY
+                    c.id
+                ORDER BY
+                    o.order_date ASC,
+                    o.id ASC
+            ) AS rn_first,
+            ROW_NUMBER() OVER (
+                PARTITION BY
+                    c.id
+                ORDER BY
+                    o.order_date DESC,
+                    o.id DESC
+            ) AS rn_latest
+        FROM
+            orders o
+            JOIN customers c ON c.id = o.customer_id
+        WHERE
+            o.status <> 'CANCELLED'
+    ),
+    row_per_customer AS (
+        SELECT
+            customer_id,
+            full_name,
+            MAX(
+                CASE
+                    WHEN rn_first = 1 THEN order_id
+                END
+            ) AS first_order_id,
+            MAX(
+                CASE
+                    WHEN rn_first = 1 THEN order_date
+                END
+            ) AS first_order_date,
+            MAX(
+                CASE
+                    WHEN rn_latest = 1 THEN order_id
+                END
+            ) AS latest_order_id,
+            MAX(
+                CASE
+                    WHEN rn_latest = 1 THEN order_date
+                END
+            ) AS latest_order_date,
+            COUNT(*) AS total_orders
+        FROM
+            numbered
+        GROUP BY
+            customer_id,
+            full_name
+    )
+SELECT
+    customer_id,
+    full_name,
+    first_order_id,
+    first_order_date,
+    latest_order_id,
+    latest_order_date,
+    total_orders
+FROM
+    row_per_customer
+ORDER BY
     customer_id;
