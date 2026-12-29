@@ -361,3 +361,34 @@ GROUP BY
     cr.refunded_orders
 ORDER BY
     co.category;
+
+-- Q8: Average order value (AOV) per month
+-- First calculate one total per order, then average those order totals by month.
+-- This makes the order-level grain explicit and reusable.
+-- Gross AOV: refunds are not subtracted. CANCELLED orders are excluded.
+WITH
+    order_totals AS (
+        SELECT
+            o.id AS order_id,
+            DATE_FORMAT (o.order_date, '%Y-%m') AS order_month,
+            SUM(oi.quantity * oi.purchase_price) AS order_total
+        FROM
+            orders o
+            JOIN order_items oi ON oi.order_id = o.id
+        WHERE
+            o.status <> 'CANCELLED'
+        GROUP BY
+            o.id,
+            DATE_FORMAT (o.order_date, '%Y-%m')
+    )
+SELECT
+    order_month,
+    SUM(order_total) AS revenue,
+    COUNT(*) AS orders,
+    ROUND(AVG(order_total), 2) AS aov
+FROM
+    order_totals
+GROUP BY
+    order_month
+ORDER BY
+    order_month;
