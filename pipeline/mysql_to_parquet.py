@@ -15,25 +15,50 @@ or whenever the Parquet files and the state get out of step. (Deleting only
 ~/.dlt/pipelines/<name> is not enough: dlt restores the state from the
 _dlt_pipeline_state folder in data/bronze.)
 
-Test results (tested 2026-12-29 on a copy of the seeded data; repeat on yours):
+Test results (2026-12-29, on the real data):
     1st run (--full-refresh)          customers 2,000  products 500
                                       orders 50,000  order_items 111,396
                                       refunds 2,050
     2nd run, nothing changed          0 in every table
-    simulate_changes (50 + 20)        orders 70, order_items = items inserted,
+    simulate_changes (50 + 20)        orders 70, order_items 37,
                                       0 in the other tables
-    run again, nothing changed        0 in every table
+    Bronze afterwards                 orders: 50,070 rows, 50,020 distinct ids
 
-Think it through: answer these here in your own words.
+Think it through:
     1. Duplicates: after simulate_changes (50 updated + 20 new orders), Bronze
        has 50,070 order rows but only 50,020 distinct order ids. Which rows
        appear twice, and how will Silver keep only the latest version of each?
+       Answer: Silver should keep one latest version per order_id. The rows
+       that appear twice are the 50 updated orders (old PENDING row from the
+       full load + new SHIPPED row); the 20 new orders appear once. Pattern:
+       ROW_NUMBER() OVER (PARTITION BY id
+                          ORDER BY updated_at DESC, _dlt_load_id DESC) = 1
+       _dlt_load_id breaks ties when a row changed twice in the same second.
+
     2. Boundary: 2,000 orders share the same updated_at second, yet a rerun
        loads 0 rows. What would `>` lose, what would `>=` alone repeat, and
        what does dlt store to get 0?
+       Answer: dlt normally uses an inclusive boundary (>=) and remembers
+       which records it already processed at the last cursor value.
+       `>` alone would skip forever a row that gets the watermark's second
+       just after a load read that second. `>=` alone would reload all 2,000
+       rows at that second on every run. dlt stores the primary keys of the
+       rows loaded at the watermark value and skips them next time.
+
     3. Deletes: what does the next run load after a DELETE in MySQL? What does
        that mean for Bronze and Silver?
+       Answer: The next run loads nothing: a deleted row has no updated_at
+       left to select. Bronze: the old order remains in the Parquet files.
+       Silver: the old order also remains unless you explicitly reconcile
+       deletions, so revenue is overstated. Fixes: soft deletes (a deleted_at
+       column, set by an UPDATE that moves updated_at), CDC from the binlog
+       (Week 6), or a periodic comparison of ids between MySQL and Silver.
+
     4. merge vs append: does dlt really merge plain Parquet files, or append?
+       Answer: dlt does not perform a true row-level merge. It falls back to
+       append (tested: it logs "Falling back to `append`" and the same id
+       ends up twice). A real merge needs table_format="delta" or "iceberg",
+       or a database destination such as DuckDB or Postgres.
 """
 
 import argparse
