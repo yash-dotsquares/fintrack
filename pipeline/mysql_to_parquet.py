@@ -1,3 +1,43 @@
+"""Incremental load: MySQL -> Parquet (Bronze) with dlt, using updated_at.
+
+Run from the fintrack folder:
+    uv run python -m pipeline.mysql_to_parquet                 # incremental
+    uv run python -m pipeline.mysql_to_parquet --full-refresh  # start over
+
+Each run loads only rows whose updated_at is at or after the saved watermark
+(dlt keeps one watermark per table in the pipeline state). Rows are appended,
+so Bronze keeps every version of a changed row; Week 3's Silver layer keeps
+only the latest version.
+
+--full-refresh drops the loaded tables and their saved watermarks, then loads
+everything again. Use it once after switching from the old full-load version,
+or whenever the Parquet files and the state get out of step. (Deleting only
+~/.dlt/pipelines/<name> is not enough: dlt restores the state from the
+_dlt_pipeline_state folder in data/bronze.)
+
+Test results (tested 2026-12-29 on a copy of the seeded data; repeat on yours):
+    1st run (--full-refresh)          customers 2,000  products 500
+                                      orders 50,000  order_items 111,396
+                                      refunds 2,050
+    2nd run, nothing changed          0 in every table
+    simulate_changes (50 + 20)        orders 70, order_items = items inserted,
+                                      0 in the other tables
+    run again, nothing changed        0 in every table
+
+Think it through: answer these here in your own words.
+    1. Duplicates: after simulate_changes (50 updated + 20 new orders), Bronze
+       has 50,070 order rows but only 50,020 distinct order ids. Which rows
+       appear twice, and how will Silver keep only the latest version of each?
+    2. Boundary: 2,000 orders share the same updated_at second, yet a rerun
+       loads 0 rows. What would `>` lose, what would `>=` alone repeat, and
+       what does dlt store to get 0?
+    3. Deletes: what does the next run load after a DELETE in MySQL? What does
+       that mean for Bronze and Silver?
+    4. merge vs append: does dlt really merge plain Parquet files, or append?
+"""
+
+import argparse
+from pathlib import Path
 from urllib.parse import quote_plus
 
 import dlt
@@ -14,6 +54,14 @@ TABLES = [
     "refunds",
 ]
 
+PIPELINE_NAME = "fintrack_mysql_to_parquet"
+CURSOR_COLUMN = "updated_at"
+
+# Anchored to the project folder, so data lands in fintrack/data/bronze no
+# matter which folder the command is run from.
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+BRONZE_DIR = PROJECT_ROOT / "data" / "bronze"
+
 
 def build_mysql_connection_string() -> str:
     password = quote_plus(settings.mysql_password)
@@ -26,29 +74,41 @@ def build_mysql_connection_string() -> str:
     )
 
 
-def run_pipeline() -> None:
-    connection_string = build_mysql_connection_string()
-
+def build_source():
     source = sql_database(
-        credentials=connection_string,
-        schema=settings.mysql_database,
+        credentials=build_mysql_connection_string(),
         table_names=TABLES,
     )
 
+    # Every table gets its own watermark on updated_at. dlt filters with
+    # updated_at >= last value and skips rows it already loaded at that exact
+    # timestamp, then saves the new MAX(updated_at) after a successful load.
+    for table in TABLES:
+        source.resources[table].apply_hints(
+            incremental=dlt.sources.incremental(CURSOR_COLUMN)
+        )
+
+    return source
+
+
+def run_pipeline(full_refresh: bool = False) -> None:
     pipeline = dlt.pipeline(
-        pipeline_name="fintrack_mysql_to_parquet",
-        destination=filesystem(bucket_url="data/bronze"),
+        pipeline_name=PIPELINE_NAME,
+        destination=filesystem(bucket_url=str(BRONZE_DIR)),
         dataset_name="fintrack",
     )
 
     load_info = pipeline.run(
-        source,
-        write_disposition="replace",
+        build_source(),
+        write_disposition="append",
         loader_file_format="parquet",
+        # drop_sources: delete these tables' data and saved watermarks first
+        refresh="drop_sources" if full_refresh else None,
     )
 
     print(load_info)
     print_row_counts(pipeline)
+    print_watermarks(pipeline)
 
 
 def print_row_counts(pipeline: dlt.Pipeline) -> None:
@@ -60,5 +120,28 @@ def print_row_counts(pipeline: dlt.Pipeline) -> None:
         print(f"  {table:<12} {row_counts.get(table, 0):>8,}")
 
 
+def print_watermarks(pipeline: dlt.Pipeline) -> None:
+    """The saved updated_at watermark per table: where the next run starts."""
+    print("\nSaved watermarks (next run starts here):")
+    for source_state in pipeline.state.get("sources", {}).values():
+        resources = source_state.get("resources", {})
+        for table in TABLES:
+            cursor = (
+                resources.get(table, {}).get("incremental", {}).get(CURSOR_COLUMN, {})
+            )
+            print(f"  {table:<12} {cursor.get('last_value', '-')}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="MySQL -> Parquet, incremental.")
+    parser.add_argument(
+        "--full-refresh",
+        action="store_true",
+        help="drop loaded tables and watermarks, then load everything again",
+    )
+    args = parser.parse_args()
+    run_pipeline(full_refresh=args.full_refresh)
+
+
 if __name__ == "__main__":
-    run_pipeline()
+    main()
