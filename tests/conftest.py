@@ -12,6 +12,7 @@ import os
 # so tests run the same on any machine, even one without a .env.
 os.environ.setdefault("MYSQL_USER", "test")
 os.environ.setdefault("MYSQL_PASSWORD", "test")
+os.environ.setdefault("GROQ_API_KEY", "test")
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

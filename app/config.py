@@ -8,7 +8,9 @@ class Settings(BaseSettings):
     mysql_host: str = "localhost"
     mysql_port: int = 3306
     mysql_database: str = "fintrack"
-
+    
+    groq_api_key: str
+    groq_model: str = 'openai/gpt-oss-20b'
     mysql_user: str
     mysql_password: str
 
