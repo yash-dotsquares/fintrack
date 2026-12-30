@@ -392,3 +392,48 @@ GROUP BY
     order_month
 ORDER BY
     order_month;
+
+-- Q9: Rank categories by monthly order volume (DENSE_RANK)
+-- Order volume = distinct orders containing the category, not items or units sold.
+-- An order counts in every category it contains. CANCELLED orders are excluded.
+-- DENSE_RANK keeps tied order counts at the same rank without skipping the next rank.
+WITH
+    category_orders AS (
+        SELECT
+            p.category,
+            o.id AS order_id,
+            DATE_FORMAT (o.order_date, '%Y-%m') AS order_month
+        FROM
+            orders o
+            JOIN order_items oi ON oi.order_id = o.id
+            JOIN products p ON oi.product_id = p.id
+        WHERE
+            o.status <> 'CANCELLED'
+    ),
+    monthly_order AS (
+        SELECT
+            category,
+            order_month,
+            COUNT(DISTINCT co.order_id) AS total_orders
+        FROM
+            category_orders co
+        GROUP BY
+            order_month,
+            category
+    )
+SELECT
+    category,
+    order_month,
+    total_orders,
+    DENSE_RANK() OVER (
+        PARTITION BY
+            order_month
+        ORDER BY
+            total_orders DESC
+    ) AS category_rank
+FROM
+    monthly_order
+ORDER BY
+    order_month,
+    category_rank,
+    category;
