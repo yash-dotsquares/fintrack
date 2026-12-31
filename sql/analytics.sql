@@ -437,3 +437,68 @@ ORDER BY
     order_month,
     category_rank,
     category;
+
+-- Q10: Customers with no non-cancelled order in the last 90 days.
+-- Reference date: CURDATE() because this report models live customer inactivity.
+-- Caveat: the seeded data ends on 2026-12-20, so every day after that is a day
+-- with no orders. On 2026-12-31 this gives 26 customers; counting back from
+-- MAX(order_date) gives 20. Switch to MAX(order_date) for a repeatable result.
+-- Only customers with at least one non-cancelled order are included, so customers
+-- who never ordered and customers whose only orders were cancelled are left out
+-- (both are 0 in the seeded data).
+-- Recently signed-up customers are not excluded in this version.
+WITH
+    ref AS (
+        SELECT
+            CURDATE() AS ref_date
+    ),
+    numbered AS (
+        SELECT
+            c.id AS customer_id,
+            o.order_date,
+            o.id AS order_id,
+            c.full_name,
+            -- Counted here, before rn_latest = 1 keeps one row per customer:
+            -- WHERE runs before window functions, so counting after it gives 1.
+            COUNT(*) OVER (
+                PARTITION BY
+                    c.id
+            ) AS lifetime_orders,
+            ROW_NUMBER() OVER (
+                PARTITION BY
+                    c.id
+                ORDER BY
+                    o.order_date DESC,
+                    o.id DESC
+            ) AS rn_latest
+        FROM
+            orders o
+            JOIN customers c ON c.id = o.customer_id
+        WHERE
+            o.status <> 'CANCELLED'
+    ),
+    customer_summary AS (
+        SELECT
+            customer_id,
+            full_name,
+            order_date AS last_order_date,
+            lifetime_orders
+        FROM
+            numbered
+        WHERE
+            rn_latest = 1
+    )
+SELECT
+    cs.customer_id,
+    cs.full_name,
+    cs.last_order_date,
+    DATEDIFF(r.ref_date, cs.last_order_date) AS days_since_last_order,
+    cs.lifetime_orders
+FROM
+    customer_summary cs
+    CROSS JOIN ref r
+WHERE
+    cs.last_order_date < DATE_SUB(r.ref_date, INTERVAL 90 DAY)
+ORDER BY
+    days_since_last_order DESC,
+    cs.customer_id;
