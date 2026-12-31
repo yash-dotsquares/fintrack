@@ -52,3 +52,13 @@ class MetricRequest(BaseModel):
         ge=2,
         le=100,
     )
+
+
+class AskRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    question: str = Field(
+        min_length=1,
+        max_length=500,
+        description="Natural-language analytics question.",
+    )

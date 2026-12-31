@@ -16,8 +16,10 @@ from datetime import date
 from pathlib import Path
 
 import groq
+from groq import Groq
 
 from app.config import settings
+from app.deps import get_llm
 from app.llm import LLMResponseError, classify_metric
 
 OUTPUT_FILE = Path(__file__).resolve().parents[1] / "docs" / "llm_trials.md"
@@ -49,11 +51,11 @@ TRIALS = [
 ]
 
 
-def run_trial(trial: Trial) -> tuple[str, str, float]:
+def run_trial(trial: Trial, client: Groq) -> tuple[str, str, float]:
     """Return (metric or error name, the non-null fields, seconds taken)."""
     started = time.perf_counter()
     try:
-        request = classify_metric(trial.question)
+        request = classify_metric(trial.question, client)
     except (LLMResponseError, groq.APIError) as e:
         return f"ERROR {type(e).__name__}", str(e), time.perf_counter() - started
 
@@ -89,11 +91,12 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # hide per-request lines
 
+    client = get_llm()  # the same client the API uses
     rows = []
     for i, trial in enumerate(TRIALS):
         if i:
             time.sleep(PAUSE_SECONDS)
-        got, fields, seconds = run_trial(trial)
+        got, fields, seconds = run_trial(trial, client)
         rows.append((trial, got, fields, seconds))
         mark = "ok  " if got == trial.expected else "DIFF"
         print(f"{mark} {trial.question!r} -> {got} ({fields})")

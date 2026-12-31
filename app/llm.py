@@ -83,12 +83,6 @@ class LLMResponseError(Exception):
     """The LLM replied, but the reply is not a valid MetricRequest."""
 
 
-client = Groq(
-    api_key=settings.groq_api_key,
-    max_retries=0,  # tenacity below owns retries; SDK retries would multiply them
-)
-
-
 def quarter_start(day: date) -> date:
     return date(day.year, 3 * ((day.month - 1) // 3) + 1, 1)
 
@@ -151,6 +145,29 @@ def is_output_parse_failure(error: groq.BadRequestError) -> bool:
     return isinstance(details, dict) and details.get("code") == "output_parse_failed"
 
 
+STREAM_PROMPT_HEAD = """\
+Below are the instructions FinTrack uses to turn a question into a metric \
+request. Use them to decide the metric and its parameters, but do not output \
+the request itself.
+
+---
+"""
+
+STREAM_PROMPT_TAIL = """\
+---
+
+Your task: in 2-3 short plain-English sentences, say which metric (use its \
+exact name) answers the user's question and with which parameters, or why it \
+is unsupported. No JSON, no SQL and no made-up numbers: the data has not been \
+queried yet.
+"""
+
+
+def build_stream_prompt(today: date) -> str:
+    # Wraps the /ask prompt so both endpoints follow the same metrics and rules.
+    return STREAM_PROMPT_HEAD + build_system_prompt(today) + STREAM_PROMPT_TAIL
+
+
 def log_usage(response, latency_ms: float) -> None:
     usage = response.usage
     details = usage.completion_tokens_details
@@ -166,7 +183,9 @@ def log_usage(response, latency_ms: float) -> None:
     )
 
 
-@retry(
+# One retry policy for every Groq call: 429, 5xx and network errors, at most 3
+# attempts. Never 400s: a bad request fails the same way every time.
+llm_retry = retry(
     stop=stop_after_attempt(3),
     wait=wait_exponential(multiplier=1, min=2, max=10),
     retry=retry_if_exception_type(
@@ -179,10 +198,13 @@ def log_usage(response, latency_ms: float) -> None:
     before_sleep=before_sleep_log(logger, logging.WARNING),
     reraise=True,
 )
-def classify_metric(question: str) -> MetricRequest:
+
+
+@llm_retry
+def classify_metric(question: str, client: Groq) -> MetricRequest:
     started = time.perf_counter()
     try:
-        response = create_completion(question)
+        response = create_completion(client, question)
     except groq.BadRequestError as e:
         if not is_output_parse_failure(e):
             raise  # our request is wrong: a real bug, not the model's fault
@@ -199,7 +221,7 @@ def classify_metric(question: str) -> MetricRequest:
         raise LLMResponseError("LLM reply is not a valid MetricRequest") from e
 
 
-def create_completion(question: str):
+def create_completion(client: Groq, question: str):
     return client.chat.completions.create(
         model=settings.groq_model,
         messages=[
@@ -221,6 +243,31 @@ def create_completion(question: str):
     )
 
 
+@llm_retry
+def start_answer_stream(question: str, client: Groq):
+    """Start a streamed plain-text answer. Returns the Groq stream to iterate.
+
+    Retries cover starting the stream only: Groq reports 429 and 5xx here,
+    before any text arrives. Retrying mid-stream would repeat words the user
+    has already seen.
+    """
+    return client.chat.completions.create(
+        model=settings.groq_model,
+        messages=[
+            {"role": "system", "content": build_stream_prompt(date.today())},
+            {"role": "user", "content": question},
+        ],
+        stream=True,
+        reasoning_effort="low",
+        include_reasoning=False,  # gpt-oss reasoning is not part of the answer
+        max_completion_tokens=200,
+        temperature=0,
+    )
+
+
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    print(classify_metric("top 5 customers in June 2025"))
+
+    from app.deps import get_llm  # the same client the API uses
+
+    print(classify_metric("top 5 customers in June 2025", get_llm()))
